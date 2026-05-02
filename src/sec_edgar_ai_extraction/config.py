@@ -4,8 +4,14 @@ import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "output"
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "edgar_extractions.sqlite"
+IS_VERCEL = os.getenv("VERCEL") == "1"
+
+if IS_VERCEL:
+    DEFAULT_OUTPUT_DIR = Path("/tmp/sec_edgar_ai_extraction/output")
+    DEFAULT_DB_PATH = Path("/tmp/sec_edgar_ai_extraction/data/edgar_extractions.sqlite")
+else:
+    DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "output"
+    DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "edgar_extractions.sqlite"
 
 KNOWN_COMPANIES = {
     "NFLX": {
@@ -26,4 +32,3 @@ DEFAULT_SEC_USER_AGENT = os.getenv(
 )
 
 DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-

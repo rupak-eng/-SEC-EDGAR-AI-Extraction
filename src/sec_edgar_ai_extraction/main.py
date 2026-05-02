@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import json
 import logging
 from pathlib import Path
@@ -15,6 +16,22 @@ except ImportError:  # pragma: no cover - depends on local environment
 from .config import DEFAULT_DB_PATH, DEFAULT_FORMS, DEFAULT_MAX_CHARS, DEFAULT_OUTPUT_DIR, KNOWN_COMPANIES
 
 LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class PipelineOptions:
+    ticker: str = "NFLX"
+    cik: str | None = None
+    forms: list[str] | None = None
+    max_chars: int = DEFAULT_MAX_CHARS
+    output_dir: Path = DEFAULT_OUTPUT_DIR
+    db_path: Path = DEFAULT_DB_PATH
+    save_db: bool = False
+    save_output: bool = True
+    model: str | None = None
+
+    def normalized_forms(self) -> list[str]:
+        return self.forms or list(DEFAULT_FORMS)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -103,34 +120,50 @@ def save_output(output_dir: Path, payload: dict) -> Path:
     return destination
 
 
-def run_pipeline(args: argparse.Namespace) -> dict:
+def extract_filing(options: PipelineOptions) -> dict:
     from .ai_extractor import AIExtractor
     from .database import SQLiteStore
     from .edgar_client import EdgarClient
     from .parser import FilingParser
 
-    _, cik, company_name = resolve_company(args.ticker, args.cik)
+    _, cik, company_name = resolve_company(options.ticker, options.cik)
 
     client = EdgarClient()
     parser = FilingParser()
-    extractor = AIExtractor(model=args.model)
+    extractor = AIExtractor(model=options.model)
 
-    filing = client.get_latest_filing(cik=cik, form_types=args.forms)
+    filing = client.get_latest_filing(cik=cik, form_types=options.normalized_forms())
     filing.company_name = company_name
     filing_html = client.download_text(filing.source_url)
     full_text = parser.html_to_text(filing_html)
-    filing_text = parser.limit_text(full_text, max_chars=args.max_chars)
+    filing_text = parser.limit_text(full_text, max_chars=options.max_chars)
     result = extractor.extract(filing, filing_text, full_text=full_text)
 
     payload = result.to_dict()
-    save_output(args.output_dir, payload)
+    if options.save_output:
+        save_output(options.output_dir, payload)
 
-    if args.save_db:
-        store = SQLiteStore(args.db_path)
+    if options.save_db:
+        store = SQLiteStore(options.db_path)
         store.initialize()
         store.save(result)
 
     return payload
+
+
+def run_pipeline(args: argparse.Namespace) -> dict:
+    options = PipelineOptions(
+        ticker=args.ticker,
+        cik=args.cik,
+        forms=args.forms,
+        max_chars=args.max_chars,
+        output_dir=args.output_dir,
+        db_path=args.db_path,
+        save_db=args.save_db,
+        save_output=True,
+        model=args.model,
+    )
+    return extract_filing(options)
 
 
 def main() -> int:
